@@ -1,104 +1,140 @@
-import { ArrowUpRight, Menu, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
-import Brand from './Brand';
-import CommandMenu from './CommandMenu';
-import ThemeToggle from './ThemeToggle';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { navItems, profile } from '../data/portfolio';
+import { useScrollSpy } from '../hooks/useScrollSpy';
+import { getLenis, scrollToSection } from '../lib/scrollTo';
 
-const links = [
-  { label: 'Home', href: '/#top' },
-  { label: 'About', href: '/#about' },
-  { label: 'Projects', href: '/#work' },
-  { label: 'Experience', href: '/#experience' },
-  { label: 'Skills', href: '/#capabilities' },
-  { label: 'Contact', href: '/#contact' },
-];
+const ids = navItems.map((n) => n.id);
 
 export default function Header() {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [activeSection, setActiveSection] = useState('');
-  const location = useLocation();
+  const active = useScrollSpy(ids);
+  const [open, setOpen] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const [indicator, setIndicator] = useState({ left: 0, width: 0, ready: false });
 
-  const closeMenu = () => setMenuOpen(false);
+  const measure = useCallback(() => {
+    const list = listRef.current;
+    const link = list?.querySelector<HTMLElement>(`[data-id="${active}"]`);
+    if (!list || !link) return;
+    setIndicator({ left: link.offsetLeft, width: link.offsetWidth, ready: true });
+  }, [active]);
 
+  useLayoutEffect(measure, [measure]);
   useEffect(() => {
-    if (!menuOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMenuOpen(false);
-        document.querySelector<HTMLButtonElement>('.menu-toggle')?.focus();
+    window.addEventListener('resize', measure);
+    document.fonts.ready.then(measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [measure]);
+
+  const go = (e: React.MouseEvent, id: string) => {
+    e.preventDefault();
+    if (open) {
+      // Let the menu release its scroll lock before moving the page.
+      setOpen(false);
+      window.setTimeout(() => scrollToSection(id), 80);
+    } else {
+      scrollToSection(id);
+    }
+  };
+
+  // Mobile menu: lock scroll, trap focus, close on Escape, restore focus.
+  useEffect(() => {
+    if (!open) return;
+    getLenis()?.stop();
+    document.documentElement.style.overflow = 'hidden';
+    const menu = menuRef.current;
+    const focusables = () => Array.from(menu?.querySelectorAll<HTMLElement>('a, button') ?? []);
+    focusables()[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const items = [toggleRef.current, ...focusables()].filter((el): el is HTMLElement => !!el);
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [menuOpen]);
+    document.addEventListener('keydown', onKey);
+    const toggle = toggleRef.current;
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.documentElement.style.overflow = '';
+      getLenis()?.start();
+      toggle?.focus({ preventScroll: true });
+    };
+  }, [open]);
 
   useEffect(() => {
-    if (location.pathname !== '/') {
-      setActiveSection('');
-      return;
-    }
-
-    const observedSections = links
-      .map(({ href }) => document.getElementById(href.split('#')[1]))
-      .filter((section): section is HTMLElement => section !== null);
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible[0]) setActiveSection(visible[0].target.id);
-      },
-      { rootMargin: '-20% 0px -65% 0px', threshold: 0 },
-    );
-    observedSections.forEach((section) => observer.observe(section));
-    return () => observer.disconnect();
-  }, [location.pathname]);
+    const close = () => window.innerWidth > 860 && setOpen(false);
+    window.addEventListener('resize', close);
+    return () => window.removeEventListener('resize', close);
+  }, []);
 
   return (
-    <header className={`site-header${location.pathname === '/' ? ' on-hero' : ' on-page'}`}>
-      <div className="header-inner">
-        <Brand />
-        <nav
-          aria-label="Main navigation"
-          className={`main-nav${menuOpen ? ' is-open' : ''}`}
-          id="primary-navigation"
-        >
-          {links.map(({ label, href }) => (
-            <a
-              aria-current={activeSection === href.slice(2) ? 'location' : undefined}
-              className={activeSection === href.slice(2) ? 'is-active' : undefined}
-              href={href}
-              key={label}
-              onClick={closeMenu}
-            >
-              {label}
-            </a>
+    <header className="site-header">
+      <a className="brand" href="/" onClick={(e) => go(e, 'home')} aria-label={`${profile.name}, back to top`}>
+        <span>MA</span>
+      </a>
+
+      <nav className="nav" aria-label="Primary">
+        <svg className="nav-slant" viewBox="0 0 22 34" aria-hidden="true"><path d="M0 0.5 L21.5 33.5" /></svg>
+        <div className="nav-track">
+        <ul ref={listRef}>
+          {navItems.map((item) => (
+            <li key={item.id}>
+              <a
+                href={item.id === 'home' ? '/' : `#${item.id}`}
+                data-id={item.id}
+                aria-current={active === item.id ? 'true' : undefined}
+                className={active === item.id ? 'is-active' : ''}
+                onClick={(e) => go(e, item.id)}
+              >
+                {item.label}
+              </a>
+            </li>
           ))}
-          <Link className="mobile-contact" onClick={closeMenu} to="/#contact">
-            Get in touch <ArrowUpRight size={15} />
-          </Link>
-        </nav>
-        <div className="header-actions">
-          <CommandMenu />
-          <ThemeToggle />
-          {location.pathname === '/projects/nexus-rag' ? (
-            <NavLink className="header-cta" data-magnetic to="/#work">All work <ArrowUpRight size={15} /></NavLink>
-          ) : (
-            <a className="header-cta" data-magnetic href="/#contact">Let&apos;s talk <ArrowUpRight size={15} /></a>
-          )}
+        </ul>
+        <span
+          className={`nav-indicator ${indicator.ready ? 'is-ready' : ''}`}
+          style={{ transform: `translateX(${indicator.left}px)`, width: indicator.width }}
+          aria-hidden="true"
+        />
         </div>
-        <button
-          aria-expanded={menuOpen}
-          aria-controls="primary-navigation"
-          aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-          className="menu-toggle icon-button"
-          data-magnetic
-          onClick={() => setMenuOpen(!menuOpen)}
-          type="button"
-        >
-          {menuOpen ? <X size={20} /> : <Menu size={20} />}
-        </button>
+        <svg className="nav-slant flip" viewBox="0 0 22 34" aria-hidden="true"><path d="M0.5 33.5 L22 0.5" /></svg>
+      </nav>
+
+      <button
+        ref={toggleRef}
+        type="button"
+        className={`menu-toggle ${open ? 'is-open' : ''}`}
+        aria-expanded={open}
+        aria-controls="mobile-menu"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="sr-only">{open ? 'Close menu' : 'Open menu'}</span>
+        <i /><i />
+      </button>
+
+      <div id="mobile-menu" ref={menuRef} className={`mobile-menu ${open ? 'is-open' : ''}`} role="dialog" aria-modal="true" aria-label="Menu" hidden={!open}>
+        <ul>
+          {navItems.map((item) => (
+            <li key={item.id}>
+              <a href={item.id === 'home' ? '/' : `#${item.id}`} onClick={(e) => go(e, item.id)} aria-current={active === item.id ? 'true' : undefined}>
+                {item.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+        <p>{profile.location}</p>
       </div>
     </header>
   );
